@@ -23,6 +23,8 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
+  /* 拖拽上传提示层以聊天窗口为定位基准 */
+  position: relative;
   /* 供顶栏按「中间区域实际宽度」做紧凑适配，而非按窗口宽度 */
   container-type: inline-size;
   container-name: appmain;
@@ -200,6 +202,49 @@ body.app-dragging * {
 }
 .app-pending-hint {
   margin: 4px 0 0 44px;
+}
+
+/* 拖动文件进入聊天窗口时的投放提示层（不拦截 drop，事件仍落到 main） */
+.app-drop-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(244, 248, 255, 0.88);
+  pointer-events: none;
+}
+.app-drop-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  min-width: 320px;
+  padding: 30px 48px;
+  border: 2px dashed #7ea6f6;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 12px 40px rgba(43, 98, 217, 0.14);
+  color: #2b62d9;
+}
+.app-drop-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #eaf1ff;
+  font-size: 28px;
+  line-height: 1;
+}
+.app-drop-box strong {
+  font-size: 16px;
+}
+.app-drop-sub {
+  font-size: 12px;
+  color: #8b95a5;
 }
 .app-suggestions {
   display: flex;

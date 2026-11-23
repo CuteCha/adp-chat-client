@@ -7,7 +7,16 @@
  * 输入框，与官方 @ 效果一致；底部「管理」进管理面板），知识库按钮直接唤起面板。
  * 输入框里输入 @ 唤起两层菜单：一级「技能 / 工具 / 连接器」，二级是具体条目。
  */
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
+import {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type KeyboardEvent,
+} from 'react'
 import { parseFile, uploadFile } from '../api'
 import type { AttachedFile } from '../state/chat'
 import {
@@ -49,6 +58,7 @@ const EXT_TO_MIME: Record<string, string> = {
   xls: 'application/vnd.ms-excel',
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   txt: 'text/plain', md: 'text/markdown', csv: 'text/csv', json: 'application/json',
+  html: 'text/html', htm: 'text/html',
   zip: ZIP_MIME,
 }
 const ALLOWED_TYPES = new Set(Object.values(EXT_TO_MIME))
@@ -121,15 +131,12 @@ function filterItems(items: InstalledItem[], q: string): InstalledItem[] {
   )
 }
 
-export default function Sender({
-  streaming,
-  disabled,
-  applicationId,
-  mode = 'standard',
-  onSend,
-  onStop,
-  onPanel,
-}: {
+export interface SenderHandle {
+  /** 供「拖拽文件到聊天窗口」复用点击上传的校验/上传/附件展示逻辑 */
+  addFiles: (files: File[]) => void
+}
+
+const Sender = forwardRef<SenderHandle, {
   streaming: boolean
   disabled?: boolean
   applicationId: string
@@ -138,7 +145,15 @@ export default function Sender({
   onSend: (text: string, files: AttachedFile[]) => void
   onStop: () => void
   onPanel: (tab: PanelTab) => void
-}) {
+}>(function Sender({
+  streaming,
+  disabled,
+  applicationId,
+  mode = 'standard',
+  onSend,
+  onStop,
+  onPanel,
+}, ref) {
   const { installedSkills, installedTools, installedConnectors, loadingSkills } = useInstalledSkills()
 
   const [text, setText] = useState('')
@@ -406,11 +421,9 @@ export default function Sender({
     el.style.height = `${Math.min(el.scrollHeight, 132)}px`
   }
 
-  async function onFiles(event: ChangeEvent<HTMLInputElement>) {
-    const input = event.target
-    const selected = Array.from(input.files ?? [])
-    input.value = ''
-    if (!selected.length) return
+  /** 点击选择和拖拽投放共用的附件入口 */
+  async function addFiles(selected: File[]) {
+    if (disabled || !selected.length) return
 
     // 1) 白名单 + 大小校验，不合法的文件直接给出明确提示（不再静默失败）
     const valid: { file: File; mime: string }[] = []
@@ -434,7 +447,9 @@ export default function Sender({
     setUploading(true)
     for (const { file, mime } of valid) {
       try {
-        const ext = file.name.split('.').pop() ?? ''
+        // .htm 与 .html 同属 HTML 文档，统一按 html 报给上游
+        const rawExt = (file.name.split('.').pop() ?? '').toLowerCase()
+        const ext = rawExt === 'htm' ? 'html' : rawExt
         // 压缩包不走 docParse（上游只解析文档/图片，zip 必然拿不到 doc_id）：
         // 一次上传到公开桶，Agent 侧通过 URL 自行下载解压，避免重复上传与误导性降级提示
         const isArchive = mime === ZIP_MIME
@@ -485,6 +500,15 @@ export default function Sender({
     setUploading(false)
   }
 
+  useImperativeHandle(ref, () => ({ addFiles: (files) => void addFiles(files) }), [addFiles])
+
+  async function onFiles(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.target
+    const selected = Array.from(input.files ?? [])
+    input.value = ''
+    await addFiles(selected)
+  }
+
   return (
     <div className="snd-wrap">
       {pickerOpen && <div className="snd-pop-backdrop" onClick={() => setPickerOpen(false)} />}
@@ -517,7 +541,7 @@ export default function Sender({
           rows={1}
           disabled={disabled}
           value={text}
-          placeholder="支持上传图片 / PDF / Office 文档 / ZIP 压缩包等提问，输入@唤起已安装的技能/工具/连接器"
+          placeholder="支持上传图片 / PDF / Office 文档 / HTML / ZIP 压缩包等提问，输入@唤起已安装的技能/工具/连接器"
           onKeyDown={onKeydown}
           onChange={onInput}
         />
@@ -671,4 +695,6 @@ export default function Sender({
       />
     </div>
   )
-}
+})
+
+export default Sender

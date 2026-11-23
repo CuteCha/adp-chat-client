@@ -1,12 +1,12 @@
 /** 调试台主界面：会话侧栏 + 对话区 + 能力面板 + 分享视图 */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type DragEvent } from 'react'
 import { onNewConversation, setChatError, useChat } from './state/chat'
 import type { AttachedFile } from './state/chat'
 import ConversationList from './components/ConversationList'
 import RecordItem from './components/RecordItem'
 import AssistantGroup, { type AssistantEntry } from './components/AssistantGroup'
 import StatusLine from './components/StatusLine'
-import Sender, { type PanelTab } from './components/Sender'
+import Sender, { type PanelTab, type SenderHandle } from './components/Sender'
 import AgentPanel from './components/AgentPanel'
 import WorkspacePanel from './components/workspace/WorkspacePanel'
 import SplitHandle from './components/SplitHandle'
@@ -150,6 +150,54 @@ export default function App() {
     startDrag,
     stepWidth,
   } = useSplitLayout(!readonly, workspace.open)
+
+  /** 拖拽上传：把文件交给 Sender 的统一附件入口，复用点击上传的校验与流程 */
+  const senderRef = useRef<SenderHandle | null>(null)
+  const dragDepth = useRef(0)
+  const [dragOver, setDragOver] = useState(false)
+  const canDropFiles = !readonly && allowed !== false && !!applicationId
+
+  function isFileDrag(e: DragEvent<HTMLElement>): boolean {
+    return Array.from(e.dataTransfer.types).includes('Files')
+  }
+  function onChatDragEnter(e: DragEvent<HTMLElement>) {
+    if (!canDropFiles || !isFileDrag(e)) return
+    e.preventDefault()
+    dragDepth.current += 1
+    setDragOver(true)
+  }
+  function onChatDragOver(e: DragEvent<HTMLElement>) {
+    if (!canDropFiles || !isFileDrag(e)) return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'copy'
+  }
+  function onChatDragLeave(e: DragEvent<HTMLElement>) {
+    if (!canDropFiles) return
+    e.preventDefault()
+    dragDepth.current = Math.max(0, dragDepth.current - 1)
+    if (dragDepth.current === 0) setDragOver(false)
+  }
+  function onChatDrop(e: DragEvent<HTMLElement>) {
+    if (!canDropFiles || !isFileDrag(e)) return
+    e.preventDefault()
+    dragDepth.current = 0
+    setDragOver(false)
+    const dropped = Array.from(e.dataTransfer.files)
+    if (dropped.length) senderRef.current?.addFiles(dropped)
+  }
+  // 在窗口外松开 / 取消拖动时兜底收起提示层
+  useEffect(() => {
+    const reset = () => {
+      dragDepth.current = 0
+      setDragOver(false)
+    }
+    window.addEventListener('drop', reset)
+    window.addEventListener('dragend', reset)
+    return () => {
+      window.removeEventListener('drop', reset)
+      window.removeEventListener('dragend', reset)
+    }
+  }, [])
 
   function updateLocalTitles(next: Record<string, string>) {
     localTitlesRef.current = next
@@ -381,7 +429,13 @@ export default function App() {
         </>
       )}
 
-      <main className="app-main">
+      <main
+        className="app-main"
+        onDragEnter={onChatDragEnter}
+        onDragOver={onChatDragOver}
+        onDragLeave={onChatDragLeave}
+        onDrop={onChatDrop}
+      >
         <header className="app-topbar">
           {!readonly && (
             <button
@@ -492,6 +546,7 @@ export default function App() {
 
         {!readonly && (
           <Sender
+            ref={senderRef}
             streaming={streaming}
             disabled={allowed === false || !applicationId}
             applicationId={applicationId}
@@ -503,6 +558,16 @@ export default function App() {
               setAgentPanelOpen(true)
             }}
           />
+        )}
+
+        {dragOver && (
+          <div className="app-drop-overlay" aria-hidden="true">
+            <div className="app-drop-box">
+              <span className="app-drop-icon">＋</span>
+              <strong>松开鼠标上传文件</strong>
+              <span className="app-drop-sub">支持图片 / PDF / Office 文档 / ZIP 压缩包，可多选</span>
+            </div>
+          </div>
         )}
       </main>
 
