@@ -18,7 +18,7 @@ import type {
   Record as RecordV2,
   SseEvent,
 } from '../sse/types'
-import { applySseEventToRecord } from '../utils/mergeRecord'
+import { applySseEventToRecord, flushPendingTextDeltas } from '../utils/mergeRecord'
 import { buildQuestionnairePayload, pickQuestionnaireContent } from '../utils/questionnaire'
 import { fetchSSE } from '../sse/fetchSSE'
 import { fetchMessages, sendMessage } from '../api'
@@ -143,6 +143,12 @@ function upsert(state: ConvState, record: RecordV2) {
 type StreamCtx = { currentRecordId: string; key: string }
 
 function handleEvent(event: SseEvent, ctx: StreamCtx) {
+  // message.done / content.added 等事件会携带上游最终 Contents，先把缓冲的
+  // text.delta 写回，避免与最终正文重复或丢失。response.processing 不动 Messages，
+  // 无需打断按帧合并。
+  if (event.Type !== 'text.delta' && event.Type !== 'response.processing') {
+    flushPendingTextDeltas(getState(ctx.key).records)
+  }
   const key = ctx.key
   const state = getState(key)
   switch (event.Type) {
@@ -219,6 +225,30 @@ async function sendContents(contents: OutgoingContent[], key = activeKey) {
 
   const ctx: StreamCtx = { currentRecordId: '', key }
 
+  /**
+   * 高频 SSE 事件（尤其 text.delta）按帧合并通知：
+   * 内存状态实时更新，但每帧最多触发一次 React 渲染，避免长消息流把主线程压死。
+   * 关键状态变化（会话落位 / 回答完成 / 错误）仍立即通知。
+   */
+  let notifyFrame: number | null = null
+  const flushAndNotify = (immediate = false) => {
+    if (immediate) {
+      if (notifyFrame !== null) {
+        cancelAnimationFrame(notifyFrame)
+        notifyFrame = null
+      }
+      flushPendingTextDeltas(state.records)
+      store.bump()
+      return
+    }
+    if (notifyFrame !== null) return
+    notifyFrame = requestAnimationFrame(() => {
+      notifyFrame = null
+      flushPendingTextDeltas(state.records)
+      store.bump()
+    })
+  }
+
   await fetchSSE(
     () =>
       sendMessage(
@@ -228,15 +258,27 @@ async function sendContents(contents: OutgoingContent[], key = activeKey) {
     {
       success: (event) => {
         handleEvent(event, ctx)
-        store.bump()
+        flushAndNotify(
+          event.Type === 'response.created' ||
+            event.Type === 'response.completed' ||
+            event.Type === 'conversation' ||
+            event.Type === 'request_ack' ||
+            event.Type === 'error',
+        )
       },
       fail: (msg) => {
         // abort 属于用户主动停止，不算错误
         if (controller.signal.aborted) return
         error = typeof msg === 'string' ? msg : '对话失败'
-        store.bump()
+        flushAndNotify(true)
       },
       complete: () => {
+        // 流收尾：取消尚未触发的帧，立即把剩余 delta 落到正文
+        if (notifyFrame !== null) {
+          cancelAnimationFrame(notifyFrame)
+          notifyFrame = null
+        }
+        flushPendingTextDeltas(getState(ctx.key).records)
         // 会话 Id 可能已在流中途落位，用最终 key 收尾
         const finalState = getState(ctx.key)
         finalState.streaming = false

@@ -1,5 +1,5 @@
 /** 单条 Message 的渲染分发：reply / thought / tool_call / task_execution / 其它 */
-import { useMemo, useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import type { Message } from '../sse/types'
 import Markdown from './Markdown'
 import ReferenceTags from './ReferenceTags'
@@ -10,7 +10,8 @@ import './message-content.css'
 /** 工具/思考执行中的轮播提示（折叠时显示在块下方） */
 const EXEC_PHRASES = ['正在执行…', '正在调用工具处理…', '正在等待执行结果…', '快好了，请稍候…']
 
-export default function MessageContent({
+/** 流式 SSE 每个事件都会触发整棵消息列表 reconcile；memo 让未变化的消息直接跳过 */
+function MessageContent({
   message,
   applicationId,
 }: {
@@ -82,3 +83,5 @@ export default function MessageContent({
     </div>
   )
 }
+
+export default memo(MessageContent)
