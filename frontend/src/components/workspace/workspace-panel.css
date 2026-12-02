@@ -76,13 +76,37 @@
   display: flex;
 }
 .wsp-tree-col {
-  /* 面板被拖窄时文件树同步收窄，预览列仍留得住内容 */
-  flex: 0 0 clamp(160px, 38%, 230px);
+  /* 宽度由 WorkspacePanel 内联注入（可拖拽）；不预览时由 wsp-no-preview 接管 */
+  flex: 0 0 auto;
   min-width: 0;
   border-right: 1px solid #e6e9ef;
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+/* 文件列表与预览区之间的可拖拽分界线 */
+.wsp-resizer {
+  flex: 0 0 6px;
+  width: 6px;
+  position: relative;
+  z-index: 2;
+  cursor: col-resize;
+  outline: none;
+}
+.wsp-resizer::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 2px;
+  background: transparent;
+  transition: background-color 0.15s;
+}
+.wsp-resizer:hover::after,
+.wsp-resizer:focus-visible::after,
+body.app-dragging .wsp-resizer::after {
+  background: #b9cdfb;
 }
 .wsp-tree-scroll {
   flex: 1;
